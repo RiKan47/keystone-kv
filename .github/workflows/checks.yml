@@ -24,13 +24,17 @@ jobs:
       - name: Race tests
         run: go test -race ./...
       - name: Build
-        run: go build -o bin/keystone ./cmd/keystone
+        run: |
+          go build -o bin/keystone ./cmd/keystone
+          go build -o bin/kvbench ./cmd/kvbench
       - name: Guided walkthrough
         run: python3 scripts/walkthrough.py
       - name: Snapshot recovery demo
         run: python3 scripts/persistence_demo.py
       - name: Replication recovery demo
         run: python3 scripts/replication_demo.py
+      - name: Benchmark smoke test
+        run: python3 scripts/benchmark.py --requests 1000 --repeats 1 --clients 1 4 --output /tmp/keystone-benchmark.json
 
   container:
     runs-on: ubuntu-latest

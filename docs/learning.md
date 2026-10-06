@@ -84,4 +84,10 @@ Read `internal/store/changes.go`, `internal/replication/leader.go`, `follower.go
 
 Run `python3 scripts/replication_demo.py` or read the [recorded output](replication-output.txt). It shows initial catch-up, read-only writes, expiry, stale reads during disconnection, and full replacement after reconnect. The queue is bounded at 128 changes and 8 MiB per follower, with at most 16 followers; slow followers disconnect without blocking leader writes. `INFO` exposes role, sequence, and follower readiness/connection/error state.
 
-The stream is asynchronous: a successful leader write has no follower acknowledgement. There is no quorum, durable global sequence, write-ahead log, election, or automatic failover. Expiration depends on synchronized clocks, and no lag bound is claimed.
+The stream is asynchronous: a successful leader write has no follower acknowledgement. There is no quorum, durable global sequence, write-ahead log, election, or automatic failover. The final demo also combines snapshots with replication: after a leader crashes, its recovered checkpoint replaces the follower and removes newer uncheckpointed writes even if the follower had already received them. Expiration depends on synchronized clocks, and no lag bound is claimed.
+
+## Phase 6: measurements
+
+Read `scripts/benchmark.py`, then `cmd/kvbench/main.go` and the [benchmark notes](benchmarks.md). Compare the three run-level throughput values and p99 distributions in [benchmark-results.json](benchmark-results.json); use the reported medians and ranges, not an average of percentiles. The short checklist in the benchmark notes helps assess whether a result is comparable before drawing conclusions.
+
+The recorded workload is one request at a time per connection over loopback, with persistence and replication disabled. It is a baseline for this host and workload, not a production capacity, Redis comparison, or near-linear scaling claim.

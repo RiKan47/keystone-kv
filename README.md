@@ -10,6 +10,8 @@ Snapshots are optional. See the [persistence walkthrough](docs/persistence-outpu
 
 Replication is also opt-in. See the [replication demo](scripts/replication_demo.py) for a leader and read-only follower walkthrough.
 
+The [recorded benchmark results](docs/benchmarks.md) include the workload, machine details, and raw runs.
+
 Run a self-contained walkthrough with Go 1.27+ and Python 3:
 
 ```sh
@@ -50,7 +52,9 @@ Snapshots are checkpoints, not a write-ahead log: a forced kill can lose writes 
 
 An opt-in Compose override mounts a persistent volume at `/data` and points Keystone at `/data/keystone.snap`. Start it with `docker compose -f compose.yaml -f compose.persistence.yaml up --build -d`; the container runs as non-root and the mounted directory is writable by that user. The regular Compose setup remains in-memory.
 
-To try expiration directly:
+## Expiration
+
+Try expiration directly:
 
 ```sh
 redis-cli -p 6380 SET session active EX 10
@@ -94,7 +98,7 @@ Reads remove expired keys lazily. A background worker also removes up to 128 exp
 
 The server accepts up to 128 connections. Each command read and response write has a 30-second deadline. Requests allow at most 1,024 arguments, 1 MiB per argument, and 4 MiB of argument payload in total. Malformed requests receive a protocol error and the connection closes; command errors leave the connection usable.
 
-Total stored data has no memory cap yet; TTL does not prevent OOM. Replication is asynchronous and has no follower acknowledgements, quorum, write-ahead log, election, or automatic failover. A disconnected follower can serve stale reads, and reconnect installs a full snapshot that replaces its keyspace. Sequences belong to the running source stream and do not promise global durability. There is no authentication, TLS, or general Redis compatibility. Keep the replication listener on a private network. No performance or near-zero-lag claims have been established.
+Total stored data has no memory cap yet; TTL does not prevent OOM. Replication is asynchronous and has no follower acknowledgements, quorum, write-ahead log, election, or automatic failover. A disconnected follower can serve stale reads, and reconnect installs a full snapshot that replaces its keyspace. If a crashed leader restores an older checkpoint, resynchronization also removes newer writes already seen by its follower. Sequences belong to the running source stream and do not promise global durability. There is no authentication, TLS, or general Redis compatibility. Keep the replication listener on a private network. The [recorded workload](docs/benchmarks.md) is a local baseline, not a production capacity or scaling claim.
 
 ## Check
 
@@ -102,10 +106,12 @@ Total stored data has no memory cap yet; TTL does not prevent OOM. Replication i
 go vet ./...
 go test -race ./...
 go build -o bin/keystone ./cmd/keystone
+go build -o bin/kvbench ./cmd/kvbench
 go test ./internal/resp -fuzz=FuzzReadCommand -fuzztime=10s
+go test ./internal/store -fuzz=FuzzDecodeSnapshot -fuzztime=10s
 ```
 
-Tests exercise concurrent clients, pipelining, binary and empty values, malformed and oversized requests, and shutdown during an unfinished request. Expiration tests use a controlled clock for boundary conditions, refresh behavior, bounded cleanup, and comparison against a reference model. GitHub Actions runs formatting, vet, race tests, a Go build, and a Docker Compose smoke test on pull requests and `main`.
+Tests exercise concurrent clients, connection limits, read-only followers, pipelining, binary and empty values, malformed and oversized requests, and shutdown during an unfinished request. Expiration tests use a controlled clock for boundary conditions, refresh behavior, bounded cleanup, and comparison against a reference model. Snapshot and replication tests cover corruption, downtime, ordered changes, and reconnects. GitHub Actions runs formatting, vet, race tests, both Go builds, the guided demos, a benchmark smoke test, and a Docker Compose smoke test on pull requests and `main`.
 
 ## Roadmap
 
@@ -114,10 +120,10 @@ Tests exercise concurrent clients, pipelining, binary and empty values, malforme
 3. **Expiration (complete):** `SET` with expiration, lazy expiry, bounded background cleanup.
 4. **Snapshots (complete):** validated checkpoint files, atomic replacement, and restart recovery.
 5. **Replication (complete):** ordered change streaming, reconnect and full resynchronization, and documented consistency limits.
-6. **Measurements:** reproducible workloads, latency distributions, failure and recovery experiments.
+6. **Measurements (complete):** a reproducible local workload with per-run throughput and latency distributions. Production capacity and failure-recovery measurements remain open questions.
 
 Each phase lands on its own branch and merges into `main` after checks pass. The project will document measured behavior rather than assume performance or durability guarantees.
 
-Completed phase branches stay on the remote. Annotated version tags identify merged milestones: `v0.1.0` (core server), `v0.1.1` (containers), `v0.1.2` (protocol fix), `v0.2.0` (expiration), and `v0.2.1` (guided demos).
+Completed phase branches stay on the remote. Annotated version tags identify merged milestones: `v0.1.0` (core server), `v0.1.1` (containers), `v0.1.2` (protocol fix), `v0.2.0` (expiration), `v0.2.1` (guided demos), `v0.3.0` (snapshots), `v0.4.0` (replication), and `v0.5.0` (measurements).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, [docs/design.md](docs/design.md) for design decisions, and [docs/learning.md](docs/learning.md) for a guided reading path.
