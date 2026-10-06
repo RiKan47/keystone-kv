@@ -6,13 +6,15 @@ import socket
 import time
 
 
-def send(stream, *args):
+def encode_command(*args):
     encoded = [arg.encode() for arg in args]
     request = f"*{len(encoded)}\r\n".encode()
     for arg in encoded:
         request += f"${len(arg)}\r\n".encode() + arg + b"\r\n"
-    stream.write(request)
-    stream.flush()
+    return request
+
+
+def read_response(stream):
     line = stream.readline()
     if not line.endswith(b"\r\n"):
         raise RuntimeError("connection closed or invalid response")
@@ -32,6 +34,12 @@ def send(stream, *args):
     if kind == b"+":
         return payload.decode()
     raise RuntimeError("unexpected response type")
+
+
+def send(stream, *args):
+    stream.write(encode_command(*args))
+    stream.flush()
+    return read_response(stream)
 
 
 def main():

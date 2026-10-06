@@ -25,6 +25,8 @@ jobs:
         run: go test -race ./...
       - name: Build
         run: go build -o bin/keystone ./cmd/keystone
+      - name: Guided walkthrough
+        run: python3 scripts/walkthrough.py
 
   container:
     runs-on: ubuntu-latest
