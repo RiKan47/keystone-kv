@@ -46,6 +46,11 @@ func (s *Store) recordsLocked() []Record {
 // Replace validates before atomically swapping the entire keyspace. Downtime
 // counts toward expiration because deadlines are absolute, not renewed TTLs.
 func (s *Store) Replace(records []Record) error {
+	return s.Install(records, 0)
+}
+
+// Install replaces a follower's state and sets the source stream position.
+func (s *Store) Install(records []Record, sequence uint64) error {
 	values := make(map[string]*entry, len(records))
 	var expirations expirationHeap
 	now := s.now()
@@ -72,6 +77,10 @@ func (s *Store) Replace(records []Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.values, s.expirations = values, expirations
+	s.sequence = sequence
+	for sub := range s.subscribers {
+		s.closeLocked(sub)
+	}
 	return nil
 }
 

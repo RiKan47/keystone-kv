@@ -32,6 +32,8 @@ type Store struct {
 	values      map[string]*entry
 	expirations expirationHeap
 	now         func() time.Time
+	sequence    uint64
+	subscribers map[*Subscription]bool
 }
 
 func New() *Store {
@@ -72,6 +74,8 @@ func (s *Store) set(key, value string, ttl time.Duration) {
 		heap.Push(&s.expirations, e)
 	}
 	s.values[key] = e
+	r := Record{Key: key, Value: value, ExpiresAt: e.expiresAt}
+	s.publishLocked(Change{Set: &r})
 }
 
 func (s *Store) Get(key string) (string, bool) {
@@ -116,6 +120,9 @@ func (s *Store) Delete(keys ...string) int {
 			}
 			s.remove(e)
 		}
+	}
+	if len(keys) > 0 {
+		s.publishLocked(Change{Delete: append([]string(nil), keys...)})
 	}
 	return deleted
 }
