@@ -26,4 +26,15 @@ KEYSTONE KV - asynchronous replication
   GET demo:new -> 'fresh'
   A fresh snapshot removes keys absent from the restarted source.
 
+6. Replication does not make uncheckpointed writes durable
+  SET demo:checkpointed saved -> 'OK'
+  SAVE -> 'OK'
+  SET demo:replicated-only unsaved -> 'OK'
+  GET demo:replicated-only -> 'unsaved'
+  GET demo:checkpointed -> 'saved'
+  GET demo:replicated-only -> None
+  GET demo:checkpointed -> 'saved'
+  GET demo:replicated-only -> None
+  Resynchronization replaces the follower with the recovered checkpoint.
+
 Replication demonstrations passed. No quorum or failover is implied.

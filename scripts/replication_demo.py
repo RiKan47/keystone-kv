@@ -68,6 +68,7 @@ def demonstrate(binary):
                 check(downstream, -2, "PTTL", "demo:expiry")
 
     demonstrate_reconnect(binary)
+    demonstrate_checkpoint_recovery(binary)
     print("\nReplication demonstrations passed. No quorum or failover is implied.")
 
 
@@ -100,6 +101,35 @@ def demonstrate_reconnect(binary):
                     check(downstream, None, "GET", "demo:stale")
                     check(downstream, "fresh", "GET", "demo:new")
                     print("  A fresh snapshot removes keys absent from the restarted source.")
+
+
+def demonstrate_checkpoint_recovery(binary):
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        endpoint = f"127.0.0.1:{reservation.getsockname()[1]}"
+    with tempfile.TemporaryDirectory(prefix="keystone-replica-recovery-") as directory, ExitStack() as outer:
+        options = ("-replication-addr", endpoint, "-snapshot", str(pathlib.Path(directory) / "leader.snap"), "-snapshot-interval", "0")
+        leader_stack = ExitStack()
+        outer.callback(leader_stack.close)
+        leader = leader_stack.enter_context(server(binary, *options, crash=True))
+        replica = outer.enter_context(server(binary, "-follow", endpoint))
+        with client(leader) as upstream, client(replica) as downstream:
+            print("\n6. Replication does not make uncheckpointed writes durable")
+            check(upstream, "OK", "SET", "demo:checkpointed", "saved")
+            check(upstream, "OK", "SAVE")
+            check(upstream, "OK", "SET", "demo:replicated-only", "unsaved")
+            wait_for(downstream, ("GET", "demo:replicated-only"), "unsaved")
+            check(downstream, "unsaved", "GET", "demo:replicated-only")
+            leader_stack.close()
+            wait_state(downstream, "connected", False)
+            with server(binary, *options) as recovered:
+                with client(recovered) as recovered_upstream:
+                    check(recovered_upstream, "saved", "GET", "demo:checkpointed")
+                    check(recovered_upstream, None, "GET", "demo:replicated-only")
+                wait_state(downstream, "connected", True)
+                check(downstream, "saved", "GET", "demo:checkpointed")
+                check(downstream, None, "GET", "demo:replicated-only")
+                print("  Resynchronization replaces the follower with the recovered checkpoint.")
 
 
 def main():

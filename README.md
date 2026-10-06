@@ -98,7 +98,7 @@ Reads remove expired keys lazily. A background worker also removes up to 128 exp
 
 The server accepts up to 128 connections. Each command read and response write has a 30-second deadline. Requests allow at most 1,024 arguments, 1 MiB per argument, and 4 MiB of argument payload in total. Malformed requests receive a protocol error and the connection closes; command errors leave the connection usable.
 
-Total stored data has no memory cap yet; TTL does not prevent OOM. Replication is asynchronous and has no follower acknowledgements, quorum, write-ahead log, election, or automatic failover. A disconnected follower can serve stale reads, and reconnect installs a full snapshot that replaces its keyspace. Sequences belong to the running source stream and do not promise global durability. There is no authentication, TLS, or general Redis compatibility. Keep the replication listener on a private network. The [recorded workload](docs/benchmarks.md) is a local baseline, not a production capacity or scaling claim.
+Total stored data has no memory cap yet; TTL does not prevent OOM. Replication is asynchronous and has no follower acknowledgements, quorum, write-ahead log, election, or automatic failover. A disconnected follower can serve stale reads, and reconnect installs a full snapshot that replaces its keyspace. If a crashed leader restores an older checkpoint, resynchronization also removes newer writes already seen by its follower. Sequences belong to the running source stream and do not promise global durability. There is no authentication, TLS, or general Redis compatibility. Keep the replication listener on a private network. The [recorded workload](docs/benchmarks.md) is a local baseline, not a production capacity or scaling claim.
 
 ## Check
 
