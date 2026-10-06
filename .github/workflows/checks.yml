@@ -29,6 +29,8 @@ jobs:
         run: python3 scripts/walkthrough.py
       - name: Snapshot recovery demo
         run: python3 scripts/persistence_demo.py
+      - name: Replication recovery demo
+        run: python3 scripts/replication_demo.py
 
   container:
     runs-on: ubuntu-latest
