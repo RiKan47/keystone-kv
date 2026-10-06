@@ -53,6 +53,10 @@ docker compose -f compose.yaml -f compose.replication.yaml down
 
 The leader serves clients on port 6380 and replication on private port 6381. The follower serves reads on 6382 and rejects `SET` and `DEL`. `INFO` returns JSON status; on a follower, inspect `ready`, `connected`, `sequence`, and `last_error`. A disconnected follower can return stale data while reconnecting.
 
+## Local benchmark
+
+Run `python3 scripts/benchmark.py --requests 20000 --repeats 3 --clients 1 8 32 --output docs/benchmark-results.json` to reproduce the recorded local workload. Read the [method and results](benchmarks.md) before comparing runs; this measures loopback request round trips and includes client connection startup in throughput.
+
 ## Follow a request
 
 ```mermaid

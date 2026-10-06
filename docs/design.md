@@ -26,7 +26,7 @@ Cancellation closes the listener and every registered connection, then waits for
 
 Local tests cover concurrent clients, fragmented and pipelined requests, binary data, missing versus empty values, malformed lengths, duplicate deletion, and cancellation with a partial request. Race testing checks the exercised synchronization paths; it is not a proof of correctness.
 
-There are no measured latency, throughput, or replication-lag results. The [persistence walkthrough](persistence-output.txt) and replication demo show selected recovery paths; neither provides a durability, speed, or near-zero-lag guarantee.
+The [benchmark notes](benchmarks.md) record one local workload with three runs per client count. The [persistence walkthrough](persistence-output.txt) and replication demo show selected recovery paths. These results do not establish production capacity, general scaling behavior, durability, or a replication-lag bound.
 
 ## Expiration
 
