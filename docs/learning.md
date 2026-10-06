@@ -45,6 +45,31 @@ Try storing a key, restarting the container, and reading it again. The key disap
 
 For replication, Compose will let us run several server processes with separate identities and a shared network. We will add that topology when the replication protocol exists.
 
-## Next phase: expiration
+## Phase 3: expiration
 
-Expiration adds time-dependent state. Decide whether a key is expired while holding the appropriate lock, and avoid deleting a freshly overwritten value after inspecting an older one. Test with a controlled clock rather than sleeps. Define lazy expiration first, then add bounded background cleanup.
+Read `internal/store/store.go` again, then `internal/store/expiration.go`. An entry now owns a deadline and a heap index. Trace a `SET key value PX 200` through command validation, deadline creation, and insertion into the deadline heap.
+
+Follow `Get` when a key is expired. It releases the read lock before taking the write lock, then looks up the key again. Explain what could go wrong if that second lookup were omitted while another client overwrote the key.
+
+Next read `Expire`: it examines the earliest deadline and stops after its budget or when the next key is live. Unlike a full map scan, the cleanup pass does not inspect every persistent key.
+
+Run the controlled-clock tests:
+
+```sh
+go test -v ./internal/store -run 'Expiration|Overwrite|Cleanup|Refresh'
+go test -v ./internal/server -run Expiration
+```
+
+`TestExpirationBoundaryAndDeleteCount` advances to one millisecond before expiry, then exactly to the deadline. `TestRepeatedRefreshDoesNotAccumulateTimers` checks that refreshing one key 1,000 times retains only one timer. `TestExpirationAgainstReferenceModel` compares random operation sequences against a simpler model.
+
+Questions to explain:
+
+- How do logical expiration and physical removal differ?
+- Why does plain `SET` clear the old deadline?
+- Why must duration validation happen before replacing a value?
+- What bounds the memory used by deadline metadata? What still allows keyspace growth?
+- What happens when more than 128 keys expire in one cleanup interval?
+
+## Next phase: snapshots
+
+Decide which writes a snapshot includes, how it is installed atomically, and what happens if the process crashes during a save. Store expiration as an absolute deadline so downtime does not reset a key's lifetime. Document the writes that can be lost after restoring the last snapshot.

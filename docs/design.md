@@ -1,4 +1,4 @@
-# Phase 1 design
+# Design decisions
 
 ## Ownership and concurrency
 
@@ -27,3 +27,15 @@ Cancellation closes the listener and every registered connection, then waits for
 Local tests cover concurrent clients, fragmented and pipelined requests, binary data, missing versus empty values, malformed lengths, duplicate deletion, and cancellation with a partial request. Race testing checks the exercised synchronization paths; it is not a proof of correctness.
 
 There are no measured latency, throughput, replication, or recovery results yet. Later phases will record workloads and hardware alongside benchmark results. Snapshots will need an explicit data-loss window, and replication will need an explicit acknowledgement and ordering policy.
+
+## Expiration
+
+Each entry has an optional deadline. `SET` without a duration clears it; `SET EX/PX` replaces it. A key is logically absent when `now >= deadline`, regardless of whether background cleanup has physically removed it. `DEL` counts only live entries.
+
+`Get` keeps a shared-lock fast path for live entries. When it sees an expired entry, it releases the read lock, acquires the write lock, and rechecks the current entry and clock before deleting. That recheck prevents cleanup from deleting a newer value written during the lock transition.
+
+Expiring entries also live in an indexed min-heap. Set, overwrite, and delete update the heap under the same store lock as the map. There is exactly one heap node per expiring entry; refreshing a hot key cannot grow an unbounded list of stale deadlines. These updates cost O(log E), where E is the number of expiring entries.
+
+The server runs cleanup every 100 ms, removing at most 128 due entries per pass. It stops and joins the cleanup goroutine on server shutdown. Each pass holds the store write lock, so the batch size bounds the number of heap operations per pass, not an exact time budget. Cleanup may lag under a burst; command-level expiration still applies immediately.
+
+Production uses `time.Now`, whose monotonic component supports relative deadlines within the running process. Tests inject a thread-safe clock and advance it explicitly; no wall-clock sleeps are needed to establish expiration boundaries. TTL/PTTL replies floor positive remaining durations to the requested unit and use Redis-style sentinel values for persistent and missing keys.

@@ -24,7 +24,15 @@ redis-cli -p 6380 GET greeting
 redis-cli -p 6380 DEL greeting
 ```
 
-The demo checks the responses to `PING`, `SET`, `GET`, `DEL`, and a missing-key read. Stop the server with Ctrl-C.
+The demo checks `PING`, `SET`, `GET`, `DEL`, missing keys, and expiration. Stop the server with Ctrl-C.
+
+To try expiration directly:
+
+```sh
+redis-cli -p 6380 SET session active EX 10
+redis-cli -p 6380 TTL session
+redis-cli -p 6380 PTTL session
+```
 
 ## Docker
 
@@ -42,20 +50,25 @@ Stopping or recreating the container loses its keys. Volumes and multiple servic
 
 ## Current behavior
 
-Phase 1 implements a binary-safe RESP2 subset over TCP:
+The server implements a binary-safe RESP2 subset over TCP:
 
 | Command | Result |
 | --- | --- |
 | `PING [message]` | `PONG`, or the supplied message |
-| `SET key value` | Store or overwrite a string; return `OK` |
+| `SET key value [EX seconds \| PX milliseconds]` | Store a string with optional expiration; return `OK` |
 | `GET key` | Return a string, or a null bulk reply for a missing key |
 | `DEL key [key ...]` | Return the number of existing keys removed |
+| `TTL key` / `PTTL key` | Remaining seconds/milliseconds; `-1` for persistent keys, `-2` for missing keys |
 
 Commands are case-insensitive. Empty keys and values are supported. Commands execute in order within a connection; concurrent clients share one store. A single command is atomic, but a sequence of commands is not a transaction. Pipelining is supported.
 
+Expiration durations must be positive integers that fit in a Go duration. Plain `SET` removes a previous expiration; `SET` with `EX` or `PX` replaces it. Expired keys are invisible at their deadline, and `DEL` does not count them. TTL replies truncate remaining time to whole units, so a live key with less than one second remaining reports `TTL` as `0`.
+
+Reads remove expired keys lazily. A background worker also removes up to 128 expired keys every 100 ms using a deadline heap. Large expiration bursts can leave a cleanup backlog, but those keys remain invisible to commands. Refreshing a key replaces its heap node instead of accumulating stale timers.
+
 The server accepts up to 128 connections. Each command read and response write has a 30-second deadline. Requests allow at most 1,024 arguments, 1 MiB per argument, and 4 MiB of argument payload in total. Malformed requests receive a protocol error and the connection closes; command errors leave the connection usable.
 
-This is an in-memory prototype: restarting loses all keys. Total stored data has no memory cap yet. There is no authentication, TLS, TTL, persistence, replication, or general Redis compatibility. Bind to loopback for local development. No performance claims have been established.
+This is an in-memory prototype: restarting loses all keys. Total stored data has no memory cap yet; TTL does not prevent OOM. There is no authentication, TLS, persistence, replication, or general Redis compatibility. Bind to loopback for local development. No performance claims have been established.
 
 ## Check
 
@@ -66,12 +79,12 @@ go build -o bin/keystone ./cmd/keystone
 go test ./internal/resp -fuzz=FuzzReadCommand -fuzztime=10s
 ```
 
-Tests exercise concurrent clients, pipelining, binary and empty values, malformed and oversized requests, and shutdown during an unfinished request. GitHub Actions runs formatting, vet, race tests, a Go build, and a Docker Compose smoke test on pull requests and `main`.
+Tests exercise concurrent clients, pipelining, binary and empty values, malformed and oversized requests, and shutdown during an unfinished request. Expiration tests use a controlled clock for boundary conditions, refresh behavior, bounded cleanup, and comparison against a reference model. GitHub Actions runs formatting, vet, race tests, a Go build, and a Docker Compose smoke test on pull requests and `main`.
 
 ## Roadmap
 
 1. **TCP server (complete):** RESP2 requests, concurrent connections, `PING`, `SET`, `GET`, `DEL`.
-2. **Expiration:** `SET` with expiration, lazy expiry, bounded background cleanup.
+2. **Expiration (complete):** `SET` with expiration, lazy expiry, bounded background cleanup.
 3. **Snapshots:** atomic snapshot replacement, validation, restart recovery.
 4. **Replication:** ordered command streaming, reconnect behavior, explicit consistency guarantees.
 5. **Measurements:** reproducible workloads, latency distributions, failure and recovery experiments.
@@ -79,5 +92,7 @@ Tests exercise concurrent clients, pipelining, binary and empty values, malforme
 Each phase lands on its own branch and merges into `main` after checks pass. The project will document measured behavior rather than assume performance or durability guarantees.
 
 Container packaging is complete as a separate milestone between the core server and expiration.
+
+Completed phase branches stay on the remote. Annotated version tags identify merged milestones: `v0.1.0` (core server), `v0.1.1` (containers), `v0.1.2` (protocol fix), and `v0.2.0` (expiration).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, [docs/design.md](docs/design.md) for design decisions, and [docs/learning.md](docs/learning.md) for a guided reading path.
