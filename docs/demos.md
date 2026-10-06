@@ -24,6 +24,20 @@ docker compose down
 
 Use `sudo` for Docker commands if your user cannot access the socket. The Compose demo checks the container's command and expiration behavior; the walkthrough also demonstrates process restart and multiple clients.
 
+## Snapshot recovery
+
+Run `python3 scripts/persistence_demo.py` for a checkpoint walkthrough. It exercises `SAVE`, demonstrates loss after SIGKILL before the next checkpoint, checks that expiration continues through downtime, verifies a graceful-shutdown save, and confirms that a checksum mismatch is rejected at startup. The [recorded output](persistence-output.txt) is available without running it. This demo checks behavior; it establishes no zero-loss, speed, or general durability guarantee.
+
+Snapshots are off by default. To use the persistent Compose volume, layer the opt-in override onto the base file:
+
+```sh
+docker compose -f compose.yaml -f compose.persistence.yaml up --build -d
+python3 scripts/demo.py
+docker compose -f compose.yaml -f compose.persistence.yaml down
+```
+
+The override mounts a named volume at `/data` and enables `/data/keystone.snap`; the service runs as non-root with write access to the mounted directory. The base Compose setup has no volume.
+
 ## Follow a request
 
 ```mermaid

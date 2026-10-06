@@ -34,6 +34,6 @@ Built from this checkout. Temporary server, random loopback port.
 
 8. Restart starts with an empty store
   GET demo:color -> None
-  No persistence exists yet; stopping the process loses its keys.
+  Without a snapshot path, stopping the process loses its keys.
 
 All demonstrations passed. Temporary servers and build removed.

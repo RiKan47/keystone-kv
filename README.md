@@ -6,6 +6,8 @@ A small in-memory key-value server in Go, built in stages to understand concurre
 
 For a quick look, read the [recorded demo](docs/demo-output.txt). For an explanation with design diagrams, see the [demo guide](docs/demos.md).
 
+Snapshots are optional. See the [persistence walkthrough](docs/persistence-output.txt) and [persistence demo](scripts/persistence_demo.py) for checkpoint recovery and its limits.
+
 Run a self-contained walkthrough with Go 1.27+ and Python 3:
 
 ```sh
@@ -38,6 +40,14 @@ redis-cli -p 6380 DEL greeting
 
 The demo checks `PING`, `SET`, `GET`, `DEL`, missing keys, and expiration. Stop the server with Ctrl-C.
 
+## Snapshots
+
+Pass `-snapshot /path/to/keystone.snap` to load a snapshot at startup and save it on shutdown. With snapshots enabled, `SAVE` writes a checkpoint; periodic saves run every 30 seconds by default. Set `-snapshot-interval 0` to disable periodic saves while keeping `SAVE` and graceful-shutdown saves. Without `-snapshot`, persistence is disabled.
+
+Snapshots are checkpoints, not a write-ahead log: a forced kill can lose writes made since the last successful save. There is no zero-loss guarantee. The format is capped at 64 MiB and uses SHA-256 to detect corruption. Expiring keys retain absolute deadlines, so downtime counts toward their TTL. On Linux, saving writes and syncs a temporary file, renames it into place, and syncs the containing directory.
+
+An opt-in Compose override mounts a persistent volume at `/data` and points Keystone at `/data/keystone.snap`. Start it with `docker compose -f compose.yaml -f compose.persistence.yaml up --build -d`; the container runs as non-root and the mounted directory is writable by that user. The regular Compose setup remains in-memory.
+
 To try expiration directly:
 
 ```sh
@@ -58,7 +68,7 @@ docker compose down
 
 If your user cannot access the Docker socket, prefix the Docker commands with `sudo`. The container listens on all interfaces internally; Compose publishes it only on host loopback at port 6380. The image runs as a non-root user, with a read-only filesystem and a 128 MiB container memory limit. Exceeding that limit can kill the process; the server does not yet enforce a keyspace budget.
 
-Stopping or recreating the container loses its keys. Volumes and multiple services will be introduced when persistence and replication exist.
+With the base Compose file, stopping or recreating the container loses its keys. The opt-in persistence override stores snapshots in a named volume.
 
 ## Current behavior
 
@@ -71,6 +81,7 @@ The server implements a binary-safe RESP2 subset over TCP:
 | `GET key` | Return a string, or a null bulk reply for a missing key |
 | `DEL key [key ...]` | Return the number of existing keys removed |
 | `TTL key` / `PTTL key` | Remaining seconds/milliseconds; `-1` for persistent keys, `-2` for missing keys |
+| `SAVE` | Write a checkpoint when a snapshot path is configured |
 
 Commands are case-insensitive. Empty keys and values are supported. Commands execute in order within a connection; concurrent clients share one store. A single command is atomic, but a sequence of commands is not a transaction. Pipelining is supported.
 
@@ -80,7 +91,7 @@ Reads remove expired keys lazily. A background worker also removes up to 128 exp
 
 The server accepts up to 128 connections. Each command read and response write has a 30-second deadline. Requests allow at most 1,024 arguments, 1 MiB per argument, and 4 MiB of argument payload in total. Malformed requests receive a protocol error and the connection closes; command errors leave the connection usable.
 
-This is an in-memory prototype: restarting loses all keys. Total stored data has no memory cap yet; TTL does not prevent OOM. There is no authentication, TLS, persistence, replication, or general Redis compatibility. Bind to loopback for local development. No performance claims have been established.
+Total stored data has no memory cap yet; TTL does not prevent OOM. Persistence is optional snapshot recovery, not replication or a write-ahead log. There is no authentication, TLS, or general Redis compatibility. Bind to loopback for local development. No performance claims have been established.
 
 ## Check
 
@@ -98,7 +109,7 @@ Tests exercise concurrent clients, pipelining, binary and empty values, malforme
 1. **TCP server (complete):** RESP2 requests, concurrent connections, `PING`, `SET`, `GET`, `DEL`.
 2. **Containers (complete):** Docker packaging, Compose setup, container smoke checks.
 3. **Expiration (complete):** `SET` with expiration, lazy expiry, bounded background cleanup.
-4. **Snapshots:** atomic snapshot replacement, validation, restart recovery.
+4. **Snapshots (complete):** validated checkpoint files, atomic replacement, and restart recovery.
 5. **Replication:** ordered command streaming, reconnect behavior, explicit consistency guarantees.
 6. **Measurements:** reproducible workloads, latency distributions, failure and recovery experiments.
 

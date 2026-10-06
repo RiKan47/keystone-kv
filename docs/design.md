@@ -6,7 +6,7 @@ The server owns its listener and accepted connections. Each connection has one g
 
 The store owns a map guarded by `sync.RWMutex`. The lock covers an entire command's data operation, including multi-key deletion. This is easy to reason about, but a global lock may become a bottleneck. Sharding is a later option if measurements justify it.
 
-Values are immutable strings. The parser copies payload bytes into strings, so stored data never aliases a reused input buffer. A successful `SET` acknowledges only an in-memory update; there is no disk durability.
+Values are immutable strings. The parser copies payload bytes into strings, so stored data never aliases a reused input buffer. A successful `SET` acknowledges an in-memory update; with snapshots enabled it is not durable until a later checkpoint includes it.
 
 ## Protocol boundary
 
@@ -26,7 +26,7 @@ Cancellation closes the listener and every registered connection, then waits for
 
 Local tests cover concurrent clients, fragmented and pipelined requests, binary data, missing versus empty values, malformed lengths, duplicate deletion, and cancellation with a partial request. Race testing checks the exercised synchronization paths; it is not a proof of correctness.
 
-There are no measured latency, throughput, replication, or recovery results yet. Later phases will record workloads and hardware alongside benchmark results. Snapshots will need an explicit data-loss window, and replication will need an explicit acknowledgement and ordering policy.
+There are no measured latency, throughput, or replication results. The [persistence walkthrough](persistence-output.txt) demonstrates checkpoint recovery and the possible loss since the last checkpoint; it is not a durability or performance guarantee. Replication will need an explicit acknowledgement and ordering policy.
 
 ## Expiration
 
@@ -39,3 +39,11 @@ Expiring entries also live in an indexed min-heap. Set, overwrite, and delete up
 The server runs cleanup every 100 ms, removing at most 128 due entries per pass. It stops and joins the cleanup goroutine on server shutdown. Each pass holds the store write lock, so the batch size bounds the number of heap operations per pass, not an exact time budget. Cleanup may lag under a burst; command-level expiration still applies immediately.
 
 Production uses `time.Now`, whose monotonic component supports relative deadlines within the running process. Tests inject a thread-safe clock and advance it explicitly; no wall-clock sleeps are needed to establish expiration boundaries. TTL/PTTL replies floor positive remaining durations to the requested unit and use Redis-style sentinel values for persistent and missing keys.
+
+## Snapshots
+
+Snapshots are opt-in through `-snapshot PATH`. Startup loads the file when it exists, and a configured path enables `SAVE` and a final save during graceful shutdown. Periodic saves default to every 30 seconds; `-snapshot-interval 0` disables only the periodic worker. A forced kill skips the shutdown save, so writes since the latest successful checkpoint may be lost. No zero-loss guarantee is made.
+
+The versioned binary format sorts records, stores expiration as absolute deadlines, and appends a SHA-256 checksum. Loading checks the checksum and structure before replacing the live keyspace. Files and individual fields have size limits, with a 64 MiB maximum snapshot size. Downtime counts against TTL because a restored deadline is not renewed.
+
+Saving captures a point-in-time record list under the store read lock, then sorts and encodes outside that lock. A separate save mutex serializes captures and installation so an older save cannot overwrite a newer one. Saving writes a temporary file in the destination directory, syncs and closes it, renames it over the target, then syncs the directory. Failures before rename leave the old file intact; a directory-sync error after rename leaves durability uncertain. Filesystem and hardware behavior still determine what reaches persistent storage.

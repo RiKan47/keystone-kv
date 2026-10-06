@@ -70,6 +70,10 @@ Questions to explain:
 - What bounds the memory used by deadline metadata? What still allows keyspace growth?
 - What happens when more than 128 keys expire in one cleanup interval?
 
-## Next phase: snapshots
+## Phase 4: snapshots
 
-Decide which writes a snapshot includes, how it is installed atomically, and what happens if the process crashes during a save. Store expiration as an absolute deadline so downtime does not reset a key's lifetime. Document the writes that can be lost after restoring the last snapshot.
+Read `internal/store/snapshot.go`, then `cmd/keystone/main.go` and the `SAVE` branch in `internal/server/server.go`. The `-snapshot PATH` option loads an existing checkpoint and enables explicit and graceful-shutdown saves. Periodic checkpoints run every 30 seconds by default; `-snapshot-interval 0` disables those while leaving explicit and graceful saves enabled.
+
+Run `python3 scripts/persistence_demo.py` and compare it with the [recorded output](persistence-output.txt). It saves a checkpoint, kills the process with SIGKILL after another write, and confirms only checkpointed data returns. It also shows that absolute expiration deadlines continue during downtime, graceful shutdown saves, and checksum corruption prevents startup. A crash can still lose writes since the latest successful checkpoint; this is not a zero-loss guarantee.
+
+Snapshot encoding is bounded at 64 MiB and includes a SHA-256 checksum. Saving writes and syncs a temporary file, renames it, and syncs its directory on Linux. The opt-in `compose.persistence.yaml` override mounts a volume at `/data`; the image's non-root user can write there. Try it with `docker compose -f compose.yaml -f compose.persistence.yaml up --build -d` and recreate the container to see the named volume retain the checkpoint.
