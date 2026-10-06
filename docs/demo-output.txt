@@ -1,0 +1,39 @@
+KEYSTONE KV - live walkthrough
+Built from this checkout. Temporary server, random loopback port.
+
+1. Two clients, one keyspace
+  client A: SET demo:color blue -> 'OK'
+  client B: GET demo:color -> 'blue'
+
+2. An empty value differs from a missing key
+  SET demo:empty  -> 'OK'
+  GET demo:empty -> ''
+  GET demo:missing -> None
+
+3. A short-lived key disappears at its deadline
+  SET demo:session active PX 200 -> 'OK'
+  GET demo:session -> None
+  PTTL demo:session -> -2
+  Expired keys are invisible; reads or background cleanup remove them.
+
+4. Plain SET clears a previous expiration
+  SET demo:color green EX 60 -> 'OK'
+  SET demo:color blue -> 'OK'
+  PTTL demo:color -> -1
+
+5. Invalid commands preserve data and keep the connection usable
+  SET demo:color red EX 0 -> ERR invalid expiration
+  GET demo:color -> 'blue'
+  PING -> 'PONG'
+
+6. Pipeline two commands without waiting between them
+  PING + GET demo:color -> ['PONG', 'blue'], in order
+
+7. Eight concurrent clients write and read separate keys
+  All eight clients received their own values. This is not a benchmark.
+
+8. Restart starts with an empty store
+  GET demo:color -> None
+  No persistence exists yet; stopping the process loses its keys.
+
+All demonstrations passed. Temporary servers and build removed.
