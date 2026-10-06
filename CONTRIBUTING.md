@@ -5,7 +5,7 @@ Keep `main` runnable. Start a branch for a coherent phase or fix:
 ```sh
 git switch main
 git pull --ff-only
-git switch -c phase/02-expiration
+git switch -c phase/03-expiration
 ```
 
 Commit completed pieces with messages that explain the change, for example:

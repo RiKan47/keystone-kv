@@ -25,3 +25,21 @@ jobs:
         run: go test -race ./...
       - name: Build
         run: go build -o bin/keystone ./cmd/keystone
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose smoke test
+        run: |
+          docker compose config --quiet
+          trap 'docker compose down' EXIT
+          docker compose up --build -d
+          for attempt in $(seq 1 20); do
+            if python3 scripts/demo.py; then
+              exit 0
+            fi
+            sleep 0.25
+          done
+          docker compose logs
+          exit 1
