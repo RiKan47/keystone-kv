@@ -26,7 +26,7 @@ Cancellation closes the listener and every registered connection, then waits for
 
 Local tests cover concurrent clients, fragmented and pipelined requests, binary data, missing versus empty values, malformed lengths, duplicate deletion, and cancellation with a partial request. Race testing checks the exercised synchronization paths; it is not a proof of correctness.
 
-There are no measured latency, throughput, or replication results. The [persistence walkthrough](persistence-output.txt) demonstrates checkpoint recovery and the possible loss since the last checkpoint; it is not a durability or performance guarantee. Replication will need an explicit acknowledgement and ordering policy.
+There are no measured latency, throughput, or replication-lag results. The [persistence walkthrough](persistence-output.txt) and replication demo show selected recovery paths; neither provides a durability, speed, or near-zero-lag guarantee.
 
 ## Expiration
 
@@ -47,3 +47,13 @@ Snapshots are opt-in through `-snapshot PATH`. Startup loads the file when it ex
 The versioned binary format sorts records, stores expiration as absolute deadlines, and appends a SHA-256 checksum. Loading checks the checksum and structure before replacing the live keyspace. Files and individual fields have size limits, with a 64 MiB maximum snapshot size. Downtime counts against TTL because a restored deadline is not renewed.
 
 Saving captures a point-in-time record list under the store read lock, then sorts and encodes outside that lock. A separate save mutex serializes captures and installation so an older save cannot overwrite a newer one. Saving writes a temporary file in the destination directory, syncs and closes it, renames it over the target, then syncs the directory. Failures before rename leave the old file intact; a directory-sync error after rename leaves durability uncertain. Filesystem and hardware behavior still determine what reaches persistent storage.
+
+## Replication
+
+Replication is opt-in. A leader opens a private TCP endpoint with `-replication-addr`; a follower uses `-follow ADDRESS`. Those flags are mutually exclusive. The follower's client endpoint rejects `SET` and `DEL`, while reads remain available. `INFO` returns JSON with the role and sequence; follower status also reports `ready`, `connected`, and `last_error`.
+
+The leader captures a snapshot and registers its change subscription under one store lock, so updates cannot fall between the snapshot and stream. It then sends ordered, binary, SHA-256-checked SET/DEL changes. A one-second heartbeat and five-second stream read/write deadlines detect a stalled connection. Followers reconnect after 250 ms and receive a full snapshot. That resync replaces the follower keyspace, including any divergent stale keys. While disconnected, a ready follower keeps serving its existing state, which may be stale.
+
+Each subscriber is bounded to 128 queued changes and 8 MiB; at most 16 followers are accepted. A full queue disconnects that follower instead of blocking leader writes. Applying a change requires the next sequence number. The sequence identifies a source stream position, not a globally durable log position; a new full snapshot establishes the next follower baseline. Expiration uses absolute deadlines on both sides and assumes their clocks are synchronized.
+
+Acknowledgements are local to the leader's in-memory command path. Followers do not acknowledge writes, and there is no quorum, write-ahead log, election, or automatic failover. No bound on replication lag is promised.

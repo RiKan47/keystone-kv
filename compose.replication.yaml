@@ -1,0 +1,22 @@
+services:
+  leader:
+    build: .
+    command: ["-addr", "0.0.0.0:6380", "-replication-addr", "0.0.0.0:6381"]
+    ports:
+      - "127.0.0.1:6380:6380"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+  follower:
+    build: .
+    command: ["-addr", "0.0.0.0:6380", "-follow", "leader:6381"]
+    depends_on: [leader]
+    ports:
+      - "127.0.0.1:6382:6380"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128

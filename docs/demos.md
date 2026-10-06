@@ -38,6 +38,21 @@ docker compose -f compose.yaml -f compose.persistence.yaml down
 
 The override mounts a named volume at `/data` and enables `/data/keystone.snap`; the service runs as non-root with write access to the mounted directory. The base Compose setup has no volume.
 
+## Asynchronous replication
+
+Run `python3 scripts/replication_demo.py` to start a temporary leader and follower. It checks snapshot catch-up, ordered SET/DEL changes, read-only follower behavior, absolute expiry, stale reads while disconnected, and full keyspace replacement after reconnect. The [recorded output](replication-output.txt) is available without running it. This demonstrates selected behavior; it promises no replication lag bound, quorum, or automatic failover.
+
+To run the opt-in Compose pair:
+
+```sh
+docker compose -f compose.yaml -f compose.replication.yaml up --build -d
+redis-cli -p 6380 SET greeting hello
+redis-cli -p 6382 GET greeting
+docker compose -f compose.yaml -f compose.replication.yaml down
+```
+
+The leader serves clients on port 6380 and replication on private port 6381. The follower serves reads on 6382 and rejects `SET` and `DEL`. `INFO` returns JSON status; on a follower, inspect `ready`, `connected`, `sequence`, and `last_error`. A disconnected follower can return stale data while reconnecting.
+
 ## Follow a request
 
 ```mermaid

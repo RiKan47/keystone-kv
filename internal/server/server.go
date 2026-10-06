@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -25,12 +26,18 @@ const (
 type Server struct {
 	store        *store.Store
 	snapshotPath string
+	readOnly     bool
+	status       func() any
 }
 
 func New(s *store.Store) *Server { return &Server{store: s} }
 
 func NewWithSnapshot(s *store.Store, path string) *Server {
 	return &Server{store: s, snapshotPath: path}
+}
+
+func NewConfigured(s *store.Store, path string, readOnly bool, status func() any) *Server {
+	return &Server{store: s, snapshotPath: path, readOnly: readOnly, status: status}
 }
 
 // Serve owns the listener. Cancellation closes both the listener and existing
@@ -144,7 +151,11 @@ func (s *Server) handle(conn net.Conn) {
 }
 
 func (s *Server) execute(w io.Writer, args []string) error {
-	switch strings.ToUpper(args[0]) {
+	command := strings.ToUpper(args[0])
+	if s.readOnly && (command == "SET" || command == "DEL") {
+		return resp.Error(w, "replica is read-only")
+	}
+	switch command {
 	case "PING":
 		if len(args) == 1 {
 			return resp.Simple(w, "PONG")
@@ -207,6 +218,18 @@ func (s *Server) execute(w io.Writer, args []string) error {
 				return resp.Error(w, "snapshot save failed")
 			}
 			return resp.Simple(w, "OK")
+		}
+	case "INFO":
+		if len(args) == 1 {
+			var state any = map[string]any{"role": "standalone", "sequence": s.store.Sequence()}
+			if s.status != nil {
+				state = s.status()
+			}
+			data, err := json.Marshal(state)
+			if err != nil {
+				return resp.Error(w, "status unavailable")
+			}
+			return resp.Bulk(w, string(data), true)
 		}
 	default:
 		return resp.Error(w, "unknown command")

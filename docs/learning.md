@@ -43,7 +43,7 @@ Read `compose.yaml`: host port 6380 is published on loopback, and the service ha
 
 Try storing a key, restarting the container, and reading it again. The key disappears because container packaging adds no persistence. Explain why the container memory limit can terminate the process rather than gracefully reject a write.
 
-For replication, Compose will let us run several server processes with separate identities and a shared network. We will add that topology when the replication protocol exists.
+The replication topology is covered in Phase 5. The opt-in Compose override keeps the replication endpoint on the service network.
 
 ## Phase 3: expiration
 
@@ -77,3 +77,11 @@ Read `internal/store/snapshot.go`, then `cmd/keystone/main.go` and the `SAVE` br
 Run `python3 scripts/persistence_demo.py` and compare it with the [recorded output](persistence-output.txt). It saves a checkpoint, kills the process with SIGKILL after another write, and confirms only checkpointed data returns. It also shows that absolute expiration deadlines continue during downtime, graceful shutdown saves, and checksum corruption prevents startup. A crash can still lose writes since the latest successful checkpoint; this is not a zero-loss guarantee.
 
 Snapshot encoding is bounded at 64 MiB and includes a SHA-256 checksum. Saving writes and syncs a temporary file, renames it, and syncs its directory on Linux. The opt-in `compose.persistence.yaml` override mounts a volume at `/data`; the image's non-root user can write there. Try it with `docker compose -f compose.yaml -f compose.persistence.yaml up --build -d` and recreate the container to see the named volume retain the checkpoint.
+
+## Phase 5: replication
+
+Read `internal/store/changes.go`, `internal/replication/leader.go`, `follower.go`, and `wire.go`, then follow the `-replication-addr`, `-follow`, and `INFO` setup in `cmd/keystone/main.go`. A leader snapshots and subscribes under one store lock, then sends ordered changes. A follower installs the snapshot and applies only the next sequence; gaps cause reconnect and full resynchronization.
+
+Run `python3 scripts/replication_demo.py` or read the [recorded output](replication-output.txt). It shows initial catch-up, read-only writes, expiry, stale reads during disconnection, and full replacement after reconnect. The queue is bounded at 128 changes and 8 MiB per follower, with at most 16 followers; slow followers disconnect without blocking leader writes. `INFO` exposes role, sequence, and follower readiness/connection/error state.
+
+The stream is asynchronous: a successful leader write has no follower acknowledgement. There is no quorum, durable global sequence, write-ahead log, election, or automatic failover. Expiration depends on synchronized clocks, and no lag bound is claimed.
