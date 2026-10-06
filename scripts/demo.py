@@ -3,6 +3,7 @@
 
 import argparse
 import socket
+import time
 
 
 def send(stream, *args):
@@ -52,6 +53,16 @@ def main():
                 if result != expected:
                     raise RuntimeError(f"{command}: got {result!r}, expected {expected!r}")
                 print(f"{' '.join(command)} -> {result!r}")
+
+            result = send(stream, "SET", "demo:expires", "soon", "PX", "200")
+            if result != "OK":
+                raise RuntimeError(f"expiring SET failed: {result!r}")
+            deadline = time.monotonic() + 3
+            while send(stream, "GET", "demo:expires") is not None:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("key did not expire")
+                time.sleep(0.02)
+            print("SET demo:expires soon PX 200 -> expired key is missing")
 
 
 if __name__ == "__main__":

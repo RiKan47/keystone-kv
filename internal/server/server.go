@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,8 +16,10 @@ import (
 )
 
 const (
-	MaxConnections = 128
-	IOTimeout      = 30 * time.Second
+	MaxConnections     = 128
+	IOTimeout          = 30 * time.Second
+	ExpirationInterval = 100 * time.Millisecond
+	ExpirationBatch    = 128
 )
 
 type Server struct {
@@ -33,6 +36,11 @@ func (s *Server) Serve(parent context.Context, listener net.Listener) error {
 	connections := make(map[net.Conn]struct{})
 	var workers sync.WaitGroup
 	shutdownDone := make(chan struct{})
+	expirationDone := make(chan struct{})
+	go func() {
+		defer close(expirationDone)
+		s.expireLoop(ctx)
+	}()
 	go func() {
 		defer close(shutdownDone)
 		<-ctx.Done()
@@ -46,6 +54,7 @@ func (s *Server) Serve(parent context.Context, listener net.Listener) error {
 	defer func() {
 		cancel()
 		<-shutdownDone
+		<-expirationDone
 		workers.Wait()
 	}()
 
@@ -76,6 +85,26 @@ func (s *Server) Serve(parent context.Context, listener net.Listener) error {
 			}()
 			s.handle(conn)
 		}()
+	}
+}
+
+func (s *Server) expireLoop(ctx context.Context) {
+	ticker := time.NewTicker(ExpirationInterval)
+	defer ticker.Stop()
+	s.expireOnTicks(ctx, ticker.C)
+}
+
+func (s *Server) expireOnTicks(ctx context.Context, ticks <-chan time.Time) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-ticks:
+			if !ok {
+				return
+			}
+			s.store.Expire(ExpirationBatch)
+		}
 	}
 }
 
@@ -123,6 +152,26 @@ func (s *Server) execute(w io.Writer, args []string) error {
 			s.store.Set(args[1], args[2])
 			return resp.Simple(w, "OK")
 		}
+		if len(args) == 5 {
+			unit := time.Duration(0)
+			switch strings.ToUpper(args[3]) {
+			case "EX":
+				unit = time.Second
+			case "PX":
+				unit = time.Millisecond
+			default:
+				return resp.Error(w, "unsupported SET option")
+			}
+			n, err := strconv.ParseInt(args[4], 10, 64)
+			const maxDuration = int64(1<<63 - 1)
+			if err != nil || n <= 0 || n > maxDuration/int64(unit) {
+				return resp.Error(w, "invalid expiration")
+			}
+			if err := s.store.SetTTL(args[1], args[2], time.Duration(n)*unit); err != nil {
+				return resp.Error(w, "invalid expiration")
+			}
+			return resp.Simple(w, "OK")
+		}
 	case "GET":
 		if len(args) == 2 {
 			value, exists := s.store.Get(args[1])
@@ -131,6 +180,18 @@ func (s *Server) execute(w io.Writer, args []string) error {
 	case "DEL":
 		if len(args) >= 2 {
 			return resp.Integer(w, s.store.Delete(args[1:]...))
+		}
+	case "TTL", "PTTL":
+		if len(args) == 2 {
+			ttl := s.store.TTL(args[1])
+			if ttl < 0 {
+				return resp.Integer(w, int(ttl))
+			}
+			unit := time.Second
+			if strings.EqualFold(args[0], "PTTL") {
+				unit = time.Millisecond
+			}
+			return resp.Integer(w, int(ttl/unit))
 		}
 	default:
 		return resp.Error(w, "unknown command")
