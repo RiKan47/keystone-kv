@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,10 @@ import (
 )
 
 func start(t *testing.T) (string, context.CancelFunc, <-chan error) {
+	return startWithStore(t, store.New())
+}
+
+func startWithStore(t *testing.T, s *store.Store) (string, context.CancelFunc, <-chan error) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -22,7 +27,7 @@ func start(t *testing.T) (string, context.CancelFunc, <-chan error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- New(store.New()).Serve(ctx, listener) }()
+	go func() { done <- New(s).Serve(ctx, listener) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -35,6 +40,66 @@ func start(t *testing.T) (string, context.CancelFunc, <-chan error) {
 		}
 	})
 	return listener.Addr().String(), cancel, done
+}
+
+func TestExpirationCommandsOverTCP(t *testing.T) {
+	var milliseconds atomic.Int64
+	s := store.NewWithClock(func() time.Time { return time.UnixMilli(milliseconds.Load()) })
+	addr, _, _ := startWithStore(t, s)
+	conn := dial(t, addr)
+	check := func(want string, args ...string) {
+		t.Helper()
+		if _, err := io.WriteString(conn, command(args...)); err != nil {
+			t.Fatal(err)
+		}
+		got := make([]byte, len(want))
+		if _, err := io.ReadFull(conn, got); err != nil || string(got) != want {
+			t.Fatalf("%q: got %q, %v; want %q", args, got, err, want)
+		}
+	}
+	check("+OK\r\n", "SET", "seconds", "v", "ex", "2")
+	check("+OK\r\n", "SET", "millis", "v", "PX", "1500")
+	check(":2\r\n", "TTL", "seconds")
+	check(":1500\r\n", "PTTL", "millis")
+	milliseconds.Store(1499)
+	check(":1\r\n", "PTTL", "millis")
+	check(":0\r\n", "TTL", "millis")
+	milliseconds.Store(1500)
+	check("$-1\r\n", "GET", "millis")
+	check(":0\r\n", "DEL", "millis")
+	check(":-2\r\n", "TTL", "millis")
+	check("+OK\r\n", "SET", "seconds", "persistent")
+	milliseconds.Store(3000)
+	check(":-1\r\n", "PTTL", "seconds")
+	check("$10\r\npersistent\r\n", "GET", "seconds")
+}
+
+func TestInvalidExpirationDoesNotMutateKey(t *testing.T) {
+	s := store.New()
+	s.Set("key", "original")
+	server := New(s)
+	for _, args := range [][]string{
+		{"SET", "key", "new", "EX", "0"},
+		{"SET", "key", "new", "PX", "-1"},
+		{"SET", "key", "new", "EX", "1.5"},
+		{"SET", "key", "new", "PX", "nope"},
+		{"SET", "key", "new", "EX", "9223372036854775807"},
+		{"SET", "key", "new", "PX", "9223372036854775807"},
+		{"SET", "key", "new", "EX", "9223372036854775808"},
+		{"SET", "key", "new", "NX", "1"},
+		{"SET", "key", "new", "EX"},
+	} {
+		var response strings.Builder
+		if err := server.execute(&response, args); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(response.String(), "-ERR ") {
+			t.Fatalf("accepted %q", args)
+		}
+		if value, ok := s.Get("key"); !ok || value != "original" {
+			t.Fatalf("%q mutated key", args)
+		}
+	}
 }
 
 func dial(t *testing.T, addr string) net.Conn {
