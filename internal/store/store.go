@@ -27,6 +27,7 @@ func (e *entry) expired(now time.Time) bool {
 }
 
 type Store struct {
+	saveMu      sync.Mutex
 	mu          sync.RWMutex
 	values      map[string]*entry
 	expirations expirationHeap
