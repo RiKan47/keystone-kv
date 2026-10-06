@@ -2,6 +2,18 @@
 
 A small in-memory key-value server in Go, built in stages to understand concurrency, persistence, and replication.
 
+## See it working
+
+For a quick look, read the [recorded demo](docs/demo-output.txt). For an explanation with design diagrams, see the [demo guide](docs/demos.md).
+
+Run a self-contained walkthrough with Go 1.27+ and Python 3:
+
+```sh
+python3 scripts/walkthrough.py
+```
+
+It starts temporary servers and demonstrates shared state, expiration, pipelining, concurrent clients, and a restart. It checks every result and cleans up afterward.
+
 ## Run
 
 Requires Go 1.27 or newer. No third-party Go dependencies.
@@ -84,15 +96,14 @@ Tests exercise concurrent clients, pipelining, binary and empty values, malforme
 ## Roadmap
 
 1. **TCP server (complete):** RESP2 requests, concurrent connections, `PING`, `SET`, `GET`, `DEL`.
-2. **Expiration (complete):** `SET` with expiration, lazy expiry, bounded background cleanup.
-3. **Snapshots:** atomic snapshot replacement, validation, restart recovery.
-4. **Replication:** ordered command streaming, reconnect behavior, explicit consistency guarantees.
-5. **Measurements:** reproducible workloads, latency distributions, failure and recovery experiments.
+2. **Containers (complete):** Docker packaging, Compose setup, container smoke checks.
+3. **Expiration (complete):** `SET` with expiration, lazy expiry, bounded background cleanup.
+4. **Snapshots:** atomic snapshot replacement, validation, restart recovery.
+5. **Replication:** ordered command streaming, reconnect behavior, explicit consistency guarantees.
+6. **Measurements:** reproducible workloads, latency distributions, failure and recovery experiments.
 
 Each phase lands on its own branch and merges into `main` after checks pass. The project will document measured behavior rather than assume performance or durability guarantees.
 
-Container packaging is complete as a separate milestone between the core server and expiration.
-
-Completed phase branches stay on the remote. Annotated version tags identify merged milestones: `v0.1.0` (core server), `v0.1.1` (containers), `v0.1.2` (protocol fix), and `v0.2.0` (expiration).
+Completed phase branches stay on the remote. Annotated version tags identify merged milestones: `v0.1.0` (core server), `v0.1.1` (containers), `v0.1.2` (protocol fix), `v0.2.0` (expiration), and `v0.2.1` (guided demos).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, [docs/design.md](docs/design.md) for design decisions, and [docs/learning.md](docs/learning.md) for a guided reading path.
