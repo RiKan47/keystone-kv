@@ -1,0 +1,29 @@
+KEYSTONE KV - asynchronous replication
+  SET demo:initial snapshot -> 'OK'
+
+1. Initial snapshot and ordered changes
+  GET demo:initial -> 'snapshot'
+  SET demo:streamed blue -> 'OK'
+  GET demo:streamed -> 'blue'
+  DEL demo:streamed demo:streamed -> 1
+  GET demo:streamed -> None
+
+2. Followers reject writes
+  Follower SET -> ERR replica is read-only
+
+3. Absolute expiry is preserved
+  SET demo:expiry short PX 400 -> 'OK'
+  PTTL demo:expiry -> -2
+
+4. Disconnected followers retain potentially stale data
+  SET demo:stale old -> 'OK'
+  GET demo:stale -> 'old'
+  INFO reports connected=false; reads still use the old copy.
+
+5. Reconnect replaces the complete keyspace
+  SET demo:new fresh -> 'OK'
+  GET demo:stale -> None
+  GET demo:new -> 'fresh'
+  A fresh snapshot removes keys absent from the restarted source.
+
+Replication demonstrations passed. No quorum or failover is implied.

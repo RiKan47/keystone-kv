@@ -8,6 +8,8 @@ For a quick look, read the [recorded demo](docs/demo-output.txt). For an explana
 
 Snapshots are optional. See the [persistence walkthrough](docs/persistence-output.txt) and [persistence demo](scripts/persistence_demo.py) for checkpoint recovery and its limits.
 
+Replication is also opt-in. See the [replication demo](scripts/replication_demo.py) for a leader and read-only follower walkthrough.
+
 Run a self-contained walkthrough with Go 1.27+ and Python 3:
 
 ```sh
@@ -82,6 +84,7 @@ The server implements a binary-safe RESP2 subset over TCP:
 | `DEL key [key ...]` | Return the number of existing keys removed |
 | `TTL key` / `PTTL key` | Remaining seconds/milliseconds; `-1` for persistent keys, `-2` for missing keys |
 | `SAVE` | Write a checkpoint when a snapshot path is configured |
+| `INFO` | Return JSON role and replication status |
 
 Commands are case-insensitive. Empty keys and values are supported. Commands execute in order within a connection; concurrent clients share one store. A single command is atomic, but a sequence of commands is not a transaction. Pipelining is supported.
 
@@ -91,7 +94,7 @@ Reads remove expired keys lazily. A background worker also removes up to 128 exp
 
 The server accepts up to 128 connections. Each command read and response write has a 30-second deadline. Requests allow at most 1,024 arguments, 1 MiB per argument, and 4 MiB of argument payload in total. Malformed requests receive a protocol error and the connection closes; command errors leave the connection usable.
 
-Total stored data has no memory cap yet; TTL does not prevent OOM. Persistence is optional snapshot recovery, not replication or a write-ahead log. There is no authentication, TLS, or general Redis compatibility. Bind to loopback for local development. No performance claims have been established.
+Total stored data has no memory cap yet; TTL does not prevent OOM. Replication is asynchronous and has no follower acknowledgements, quorum, write-ahead log, election, or automatic failover. A disconnected follower can serve stale reads, and reconnect installs a full snapshot that replaces its keyspace. Sequences belong to the running source stream and do not promise global durability. There is no authentication, TLS, or general Redis compatibility. Keep the replication listener on a private network. No performance or near-zero-lag claims have been established.
 
 ## Check
 
@@ -110,7 +113,7 @@ Tests exercise concurrent clients, pipelining, binary and empty values, malforme
 2. **Containers (complete):** Docker packaging, Compose setup, container smoke checks.
 3. **Expiration (complete):** `SET` with expiration, lazy expiry, bounded background cleanup.
 4. **Snapshots (complete):** validated checkpoint files, atomic replacement, and restart recovery.
-5. **Replication:** ordered command streaming, reconnect behavior, explicit consistency guarantees.
+5. **Replication (complete):** ordered change streaming, reconnect and full resynchronization, and documented consistency limits.
 6. **Measurements:** reproducible workloads, latency distributions, failure and recovery experiments.
 
 Each phase lands on its own branch and merges into `main` after checks pass. The project will document measured behavior rather than assume performance or durability guarantees.
