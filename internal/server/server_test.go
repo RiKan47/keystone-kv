@@ -155,3 +155,19 @@ func TestShutdownClosesPartialRequests(t *testing.T) {
 		t.Fatal("connection remained open")
 	}
 }
+
+func TestHalfClosedTruncatedRequestGetsError(t *testing.T) {
+	addr, _, _ := start(t)
+	conn := dial(t, addr)
+	if _, err := io.WriteString(conn, "*1\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	// A TCP half-close finishes the request stream but still permits a reply.
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || line != "-ERR protocol error\r\n" {
+		t.Fatalf("got %q, %v; want protocol error", line, err)
+	}
+}
