@@ -92,7 +92,9 @@ func (s *Server) handle(conn net.Conn) {
 		}
 		if err != nil {
 			var netErr net.Error
-			if !errors.Is(err, io.EOF) && !(errors.As(err, &netErr) && netErr.Timeout()) {
+			// Only a bare EOF means the stream ended between commands. A
+			// wrapped EOF means a command began but its framing was truncated.
+			if err != io.EOF && !(errors.As(err, &netErr) && netErr.Timeout()) {
 				_ = resp.Error(w, "protocol error")
 				_ = w.Flush()
 			}
