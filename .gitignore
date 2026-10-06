@@ -1,0 +1,8 @@
+/bin/
+/data/
+*.test
+*.out
+.env
+.env.*
+!.env.example
+.DS_Store
