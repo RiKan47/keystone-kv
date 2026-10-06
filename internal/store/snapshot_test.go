@@ -12,6 +12,50 @@ import (
 	"time"
 )
 
+func FuzzDecodeSnapshot(f *testing.F) {
+	for _, records := range [][]Record{
+		{},
+		{{Key: "", Value: "\x00\xff"}, {Key: "expiring", Value: "v", ExpiresAt: time.Unix(123, 456).UTC()}},
+	} {
+		data, err := EncodeSnapshot(records)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(data[:len(data)-sha256.Size])
+	}
+	f.Fuzz(func(t *testing.T, payload []byte) {
+		if len(payload) > 1<<20 {
+			t.Skip()
+		}
+		// Recompute the checksum to exercise structural validation, rather
+		// than rejecting almost every mutation at the checksum boundary.
+		sum := sha256.Sum256(payload)
+		data := append(append([]byte(nil), payload...), sum[:]...)
+		records, err := DecodeSnapshot(data)
+		if err != nil {
+			return
+		}
+		encoded, err := EncodeSnapshot(records)
+		if err != nil {
+			t.Fatalf("valid decoded records could not encode: %v", err)
+		}
+		decoded, err := DecodeSnapshot(encoded)
+		if err != nil || len(records) != len(decoded) {
+			t.Fatalf("round-trip failed: %v", err)
+		}
+		byKey := make(map[string]Record, len(records))
+		for _, r := range records {
+			byKey[r.Key] = r
+		}
+		for _, r := range decoded {
+			original, ok := byKey[r.Key]
+			if !ok || original.Value != r.Value || !original.ExpiresAt.Equal(r.ExpiresAt) {
+				t.Fatalf("record changed during round-trip: %#v", r)
+			}
+		}
+	})
+}
+
 func TestSnapshotRoundTripBinaryAndEmptyValues(t *testing.T) {
 	want := []Record{
 		{Key: "", Value: "empty key"},
