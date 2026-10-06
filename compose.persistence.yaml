@@ -1,0 +1,8 @@
+services:
+  keystone:
+    command: ["-addr", "0.0.0.0:6380", "-snapshot", "/data/keystone.snap"]
+    volumes:
+      - keystone-data:/data
+
+volumes:
+  keystone-data:

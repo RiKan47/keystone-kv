@@ -1,0 +1,23 @@
+KEYSTONE KV - snapshot recovery
+
+1. Save a checkpoint, then crash before the next checkpoint
+  SET demo:saved blue -> 'OK'
+  SET demo:expires soon PX 200 -> 'OK'
+  SAVE -> 'OK'
+  SET demo:unsaved red -> 'OK'
+  Process killed with SIGKILL; shutdown saving cannot run.
+
+2. Restore the last checkpoint, keeping the original expiry deadline
+  GET demo:saved -> 'blue'
+  GET demo:unsaved -> None
+  GET demo:expires -> None
+  SET demo:graceful green -> 'OK'
+  Saved data survives. Unsaved writes are lost. Downtime does not renew TTL.
+
+3. Graceful shutdown saves the final state
+  GET demo:graceful -> 'green'
+
+4. Corrupt snapshots are rejected before accepting clients
+  Startup refused: snapshot checksum mismatch.
+
+Snapshot demonstrations passed.

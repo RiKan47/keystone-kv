@@ -27,6 +27,8 @@ jobs:
         run: go build -o bin/keystone ./cmd/keystone
       - name: Guided walkthrough
         run: python3 scripts/walkthrough.py
+      - name: Snapshot recovery demo
+        run: python3 scripts/persistence_demo.py
 
   container:
     runs-on: ubuntu-latest

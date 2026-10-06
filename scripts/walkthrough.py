@@ -15,9 +15,9 @@ from demo import encode_command, read_response, send
 
 
 @contextlib.contextmanager
-def server(binary):
+def server(binary, *options, crash=False):
     process = subprocess.Popen(
-        [str(binary), "-addr", "127.0.0.1:0"],
+        [str(binary), "-addr", "127.0.0.1:0", *options],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
@@ -34,7 +34,10 @@ def server(binary):
         yield ("127.0.0.1", int(match.group(1)))
     finally:
         if process.poll() is None:
-            process.terminate()
+            if crash:
+                process.kill()
+            else:
+                process.terminate()
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
@@ -43,7 +46,7 @@ def server(binary):
             raise RuntimeError("server required forced shutdown")
         finally:
             process.stderr.close()
-        if process.returncode != 0:
+        if process.returncode != (-9 if crash else 0):
             raise RuntimeError(f"server exited with status {process.returncode}")
 
 
@@ -128,7 +131,7 @@ def demonstrate(binary):
     with server(binary) as address:
         with client(address) as stream:
             check(stream, None, "GET", "demo:color")
-    print("  No persistence exists yet; stopping the process loses its keys.")
+    print("  Without a snapshot path, stopping the process loses its keys.")
     print("\nAll demonstrations passed. Temporary servers and build removed.")
 
 

@@ -23,10 +23,15 @@ const (
 )
 
 type Server struct {
-	store *store.Store
+	store        *store.Store
+	snapshotPath string
 }
 
 func New(s *store.Store) *Server { return &Server{store: s} }
+
+func NewWithSnapshot(s *store.Store, path string) *Server {
+	return &Server{store: s, snapshotPath: path}
+}
 
 // Serve owns the listener. Cancellation closes both the listener and existing
 // connections, then waits for their handlers. Excess connections are closed.
@@ -192,6 +197,16 @@ func (s *Server) execute(w io.Writer, args []string) error {
 				unit = time.Millisecond
 			}
 			return resp.Integer(w, int(ttl/unit))
+		}
+	case "SAVE":
+		if len(args) == 1 {
+			if s.snapshotPath == "" {
+				return resp.Error(w, "snapshots are disabled")
+			}
+			if err := s.store.Save(s.snapshotPath); err != nil {
+				return resp.Error(w, "snapshot save failed")
+			}
+			return resp.Simple(w, "OK")
 		}
 	default:
 		return resp.Error(w, "unknown command")
