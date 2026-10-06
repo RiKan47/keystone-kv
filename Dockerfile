@@ -4,9 +4,11 @@ COPY go.mod ./
 COPY cmd ./cmd
 COPY internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -o /out/keystone ./cmd/keystone
+RUN mkdir -p /out/data
 
 FROM scratch
 COPY --from=build /out/keystone /keystone
+COPY --from=build --chown=65532:65532 /out/data /data
 USER 65532:65532
 EXPOSE 6380
 ENTRYPOINT ["/keystone"]

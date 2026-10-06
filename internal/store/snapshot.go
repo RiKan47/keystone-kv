@@ -135,7 +135,9 @@ func DecodeSnapshot(data []byte) ([]Record, error) {
 	if uint64(count) > uint64(r.Len()/9) {
 		return nil, errors.New("invalid snapshot entry count")
 	}
-	records := make([]Record, 0, count)
+	// Grow only as actual records validate, rather than reserving the entire
+	// claimed count before decoding the first record.
+	records := make([]Record, 0, min(int(count), 1024))
 	seen := make(map[string]bool)
 	field := func() (string, error) {
 		var size uint32
