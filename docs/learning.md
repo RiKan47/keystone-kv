@@ -35,6 +35,16 @@ Read `TestFragmentedRequestAndMalformedStream`: the request is written one byte 
 - Why are request limits insufficient to bound the total memory used by stored keys?
 - How does cancellation unblock a handler waiting for an unfinished request?
 
-## Next phase
+## Phase 2: containers
+
+Read `Dockerfile`: a Go builder compiles a static binary, then a `scratch` runtime contains only that binary. The builder image is pinned by digest. The container runs as UID 65532 and listens on all internal interfaces so Docker can forward traffic to it.
+
+Read `compose.yaml`: host port 6380 is published on loopback, and the service has a memory limit, process limit, read-only filesystem, and no Linux capabilities.
+
+Try storing a key, restarting the container, and reading it again. The key disappears because container packaging adds no persistence. Explain why the container memory limit can terminate the process rather than gracefully reject a write.
+
+For replication, Compose will let us run several server processes with separate identities and a shared network. We will add that topology when the replication protocol exists.
+
+## Next phase: expiration
 
 Expiration adds time-dependent state. Decide whether a key is expired while holding the appropriate lock, and avoid deleting a freshly overwritten value after inspecting an older one. Test with a controlled clock rather than sleeps. Define lazy expiration first, then add bounded background cleanup.
