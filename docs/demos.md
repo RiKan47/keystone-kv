@@ -118,4 +118,4 @@ Refreshing a key replaces its heap node, so one repeatedly refreshed key still o
 | Deadline heap and timer replacement | [expiration.go](../internal/store/expiration.go) |
 | Expiration correctness examples | [expiration_test.go](../internal/store/expiration_test.go) |
 
-Continue with the [learning notes](learning.md) for experiments and questions, or [design decisions](design.md) for the tradeoffs and limits.
+Continue with [design decisions](design.md) for the tradeoffs and limits.

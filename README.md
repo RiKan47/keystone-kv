@@ -126,4 +126,4 @@ Each phase lands on its own branch and merges into `main` after checks pass. The
 
 Completed phase branches stay on the remote. Annotated version tags identify merged milestones: `v0.1.0` (core server), `v0.1.1` (containers), `v0.1.2` (protocol fix), `v0.2.0` (expiration), `v0.2.1` (guided demos), `v0.3.0` (snapshots), `v0.4.0` (replication), and `v0.5.0` (measurements).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, [docs/design.md](docs/design.md) for design decisions, and [docs/learning.md](docs/learning.md) for a guided reading path.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, [docs/design.md](docs/design.md) for design decisions.
